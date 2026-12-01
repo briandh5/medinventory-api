@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import { pool } from './pool.js';
 
 /** Demo data: three users (one per role), two facilities, a small catalog and a few lots. */
-async function seed() {
+export async function seed() {
   const hash = (p) => bcrypt.hash(p, 10);
   const users = [
     ['admin@demo.local', 'Ana Admin', await hash('admin-demo-123'), 'admin'],
@@ -48,9 +48,12 @@ async function seed() {
   console.log('seed complete');
 }
 
-seed()
-  .then(() => pool.end())
-  .catch((err) => {
-    console.error(err);
-    process.exit(1);
-  });
+// Run directly with `npm run seed`; the server can also call seed() on boot (SEED_ON_START=true).
+if (import.meta.url === `file://${process.argv[1]}`) {
+  seed()
+    .then(() => pool.end())
+    .catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
+}
