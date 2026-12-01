@@ -1,0 +1,358 @@
+openapi: 3.0.3
+info:
+  title: MedInventory API
+  version: 1.0.0
+  description: |
+    Medication inventory by lot for a network of health facilities.
+    Tracks expiry dates, dispenses FEFO (first expired, first out), and keeps an
+    append-only audit trail of who changed what and when.
+
+    Roles: **admin** (catalog, users, stock), **pharmacist** (stock movements), **auditor** (read-only + audit log).
+servers:
+  - url: /api/v1
+security:
+  - bearer: []
+tags:
+  - name: Auth
+  - name: Catalog
+  - name: Stock
+  - name: Reports
+  - name: Audit
+  - name: Admin
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Exchange email and password for a JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: pharma@demo.local }
+                password: { type: string, example: pharma-demo-123 }
+      responses:
+        '200':
+          description: Token issued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  tokenType: { type: string, example: Bearer }
+                  expiresIn: { type: string, example: 1h }
+                  user: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { description: Too many attempts }
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Current user
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /medications:
+    get:
+      tags: [Catalog]
+      summary: Search the catalog
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: Matches name, active ingredient or code }
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        '200': { description: Page of medications with usable stock }
+    post:
+      tags: [Catalog]
+      summary: Add a medication (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MedicationInput' } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Medication' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /medications/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      tags: [Catalog]
+      summary: Medication with stock per facility
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Catalog]
+      summary: Update a medication (admin)
+      requestBody:
+        content: { application/json: { schema: { $ref: '#/components/schemas/MedicationInput' } } }
+      responses:
+        '200': { description: Updated }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /lots:
+    get:
+      tags: [Stock]
+      summary: List lots, soonest expiry first
+      parameters:
+        - { name: facilityId, in: query, schema: { type: integer } }
+        - { name: medicationId, in: query, schema: { type: integer } }
+        - { name: status, in: query, schema: { type: string, enum: [usable, expired, empty, all], default: usable } }
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        '200': { description: Page of lots }
+    post:
+      tags: [Stock]
+      summary: Receive stock (new lot, or add to an existing lot)
+      description: Rejects lots that are already expired (422) and expiry dates that contradict the recorded lot (409).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [medicationId, facilityId, lotNumber, expiryDate, quantity]
+              properties:
+                medicationId: { type: integer, example: 1 }
+                facilityId: { type: integer, example: 1 }
+                lotNumber: { type: string, example: PA2412 }
+                expiryDate: { type: string, format: date, example: '2028-06-30' }
+                quantity: { type: integer, minimum: 1, example: 250 }
+                reason: { type: string, example: Purchase order 4471 }
+      responses:
+        '201': { description: Lot created }
+        '200': { description: Added to existing lot }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /lots/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    get:
+      tags: [Stock]
+      summary: Lot with its full movement history
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /lots/{id}/adjust:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      tags: [Stock]
+      summary: Correct stock after a physical count
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [delta, reason]
+              properties:
+                delta: { type: integer, example: -3 }
+                reason: { type: string, example: Physical count 2026-11-29 }
+      responses:
+        '200': { description: Adjusted }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /lots/{id}/dispose:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    post:
+      tags: [Stock]
+      summary: Take stock out of circulation (expired, damaged, recalled)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                quantity: { type: integer, description: Defaults to the whole lot }
+                reason: { type: string, example: Expired, sent to destruction }
+      responses:
+        '200': { description: Disposed }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /dispensations:
+    post:
+      tags: [Stock]
+      summary: Dispense a medication (FEFO across lots, all or nothing)
+      description: |
+        Takes stock from the non-expired lots that expire first. Lots are locked during the
+        transaction, so concurrent requests cannot oversell. Controlled medications need a prescriptionRef.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [facilityId, medicationId, quantity]
+              properties:
+                facilityId: { type: integer, example: 1 }
+                medicationId: { type: integer, example: 1 }
+                quantity: { type: integer, example: 150 }
+                reason: { type: string, example: Outpatient pharmacy }
+                prescriptionRef: { type: string, example: RX-88213 }
+      responses:
+        '201':
+          description: Dispensed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  quantity: { type: integer }
+                  allocations:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        lotId: { type: integer }
+                        lotNumber: { type: string }
+                        expiryDate: { type: string, format: date }
+                        quantity: { type: integer }
+                        remainingInLot: { type: integer }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /reports/expiring:
+    get:
+      tags: [Reports]
+      summary: Lots expiring within N days (plus expired lots still on the shelf)
+      parameters:
+        - { name: days, in: query, schema: { type: integer, default: 90 } }
+        - { name: facilityId, in: query, schema: { type: integer } }
+      responses:
+        '200': { description: Lots with severity expired / critical (≤30 days) / warning }
+  /reports/low-stock:
+    get:
+      tags: [Reports]
+      summary: Medications below their minimum usable stock, per facility
+      parameters:
+        - { name: facilityId, in: query, schema: { type: integer } }
+      responses:
+        '200': { description: OK }
+  /audit-log:
+    get:
+      tags: [Audit]
+      summary: Search the audit trail (admin, auditor)
+      parameters:
+        - { name: entity, in: query, schema: { type: string, example: lot } }
+        - { name: entityId, in: query, schema: { type: string } }
+        - { name: action, in: query, schema: { type: string, example: stock.dispense } }
+        - { name: userId, in: query, schema: { type: integer } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/offset'
+      responses:
+        '200': { description: Newest first }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /facilities:
+    get:
+      tags: [Admin]
+      summary: List facilities
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [Admin]
+      summary: Add a facility (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name]
+              properties:
+                code: { type: string, example: CS-002 }
+                name: { type: string, example: Centro de Salud Coatepec }
+      responses:
+        '201': { description: Created }
+  /users:
+    get:
+      tags: [Admin]
+      summary: List users (admin)
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [Admin]
+      summary: Create a user (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, name, password, role]
+              properties:
+                email: { type: string, format: email }
+                name: { type: string }
+                password: { type: string, minLength: 10 }
+                role: { type: string, enum: [admin, pharmacist, auditor] }
+      responses:
+        '201': { description: Created }
+  /users/{id}:
+    parameters: [{ $ref: '#/components/parameters/id' }]
+    patch:
+      tags: [Admin]
+      summary: Change a user's role or deactivate them (admin)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, enum: [admin, pharmacist, auditor] }
+                active: { type: boolean }
+      responses:
+        '200': { description: Updated }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: integer } }
+    limit: { name: limit, in: query, schema: { type: integer, default: 25, maximum: 100 } }
+    offset: { name: offset, in: query, schema: { type: integer, default: 0 } }
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        name: { type: string }
+        role: { type: string, enum: [admin, pharmacist, auditor] }
+    MedicationInput:
+      type: object
+      required: [code, name, activeIngredient, presentation]
+      properties:
+        code: { type: string, example: MED-IBU-400 }
+        name: { type: string, example: Ibuprofen }
+        activeIngredient: { type: string, example: ibuprofen }
+        presentation: { type: string, example: 400 mg tablet }
+        unit: { type: string, example: tablet }
+        minStock: { type: integer, example: 100 }
+        controlled: { type: boolean, example: false }
+    Medication:
+      allOf:
+        - $ref: '#/components/schemas/MedicationInput'
+        - type: object
+          properties:
+            id: { type: integer }
+            createdAt: { type: string, format: date-time }
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: CONFLICT }
+            message: { type: string }
+            details: {}
+            requestId: { type: string }
+  responses:
+    BadRequest: { description: Validation failed, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Unauthorized: { description: Missing or invalid token, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Forbidden: { description: Role not allowed, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NotFound: { description: Not found, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Conflict: { description: Business rule conflict, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Unprocessable: { description: Request understood but not allowed, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }

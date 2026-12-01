@@ -1,0 +1,304 @@
+<title>MedInventory API</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap">
+<style>
+/* Layout: one reading column; a lot-label strip simulator as the opening moment, then reference sections. */
+:root {
+  --bg: #f5f7f6; --surface: #ffffff; --fg: #14201c; --muted: #5a6b65; --line: #d8e0dc;
+  --accent: #0d6e57; --accent-soft: #e2f1ec;
+  --ok: #1f7a45; --warn: #a86a00; --crit: #c2410c; --exp: #b42335;
+  --warn-soft: #fff3dc; --crit-soft: #ffe9dd; --exp-soft: #fde4e7;
+  --code-bg: #eef2f0;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1513; --surface: #161e1b; --fg: #e4ece8; --muted: #94a69f; --line: #2a3632;
+  --accent: #4cc29d; --accent-soft: #173229;
+  --ok: #5bc584; --warn: #e5a73a; --crit: #f08a55; --exp: #f2707f;
+  --warn-soft: #33270f; --crit-soft: #3a2015; --exp-soft: #3a1820; --code-bg: #1b2522; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f1513; --surface: #161e1b; --fg: #e4ece8; --muted: #94a69f; --line: #2a3632;
+  --accent: #4cc29d; --accent-soft: #173229;
+  --ok: #5bc584; --warn: #e5a73a; --crit: #f08a55; --exp: #f2707f;
+  --warn-soft: #33270f; --crit-soft: #3a2015; --exp-soft: #3a1820; --code-bg: #1b2522; color-scheme: dark }
+
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--body); }
+.wrap { max-width: 980px; margin: 0 auto; padding-block: 40px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 56px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.01em }
+h1 { font-size: clamp(2.2rem, 6vw, 3.4rem); line-height: 1.02 }
+h2 { font-size: 1.6rem }
+h3 { font-size: 1.1rem }
+p { margin: 0; max-width: 68ch }
+.eyebrow { font: 600 12px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent) }
+code, .mono { font-family: var(--mono); font-size: .88em }
+.muted { color: var(--muted) }
+section { display: grid; gap: 18px; min-width: 0 }
+a { color: var(--accent) }
+
+header { display: grid; gap: 16px }
+.stack { display: flex; flex-wrap: wrap; gap: 6px }
+.chip { font: 500 12px/1 var(--mono); padding: 6px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface) }
+
+/* Simulator */
+.sim { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: grid; gap: 18px }
+.sim-head { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; justify-content: space-between }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end }
+label.f { display: grid; gap: 4px; font: 500 12px/1.2 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .06em }
+input[type=number] { font: 500 16px var(--mono); width: 110px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg) }
+button { font: 600 14px var(--body); padding: 10px 16px; border-radius: 6px; border: 1px solid var(--accent); cursor: pointer }
+button.primary { background: var(--accent); color: var(--surface) }
+button.ghost { background: transparent; color: var(--accent) }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
+.lots { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px }
+.lot { border: 1.5px solid var(--line); border-radius: 6px; padding: 12px 14px; display: grid; gap: 8px; background: var(--bg); position: relative; transition: border-color .2s }
+.lot .row { display: flex; justify-content: space-between; gap: 8px; font: 500 12px/1.3 var(--mono) }
+.lot .k { color: var(--muted); letter-spacing: .08em }
+.lot .qty { font: 600 26px/1 var(--mono); font-variant-numeric: tabular-nums }
+.lot .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden }
+.lot .bar i { display: block; height: 100%; background: var(--accent); transition: width .4s }
+.lot.taken { border-color: var(--accent) }
+.lot.expired { opacity: .75; background: var(--exp-soft); border-style: dashed }
+.lot.expired .bar i { background: var(--exp) }
+.take { font: 600 12px var(--mono); color: var(--accent) }
+.pill { font: 600 11px/1 var(--mono); padding: 4px 7px; border-radius: 99px; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap }
+.p-exp { background: var(--exp-soft); color: var(--exp) }
+.p-crit { background: var(--crit-soft); color: var(--crit) }
+.p-warn { background: var(--warn-soft); color: var(--warn) }
+.p-ok { background: var(--accent-soft); color: var(--ok) }
+.resp { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px }
+.resp .status { font: 600 13px var(--mono) }
+.s2 { color: var(--ok) } .s4 { color: var(--crit) }
+pre { margin: 0; background: var(--code-bg); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font: 13px/1.5 var(--mono); color: var(--fg) }
+
+/* Tables */
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface) }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 14px }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top }
+th { font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); background: var(--bg) }
+tr:last-child td { border-bottom: 0 }
+.m { font: 600 11px var(--mono); padding: 3px 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent) }
+.yes { color: var(--ok); font-weight: 600 } .no { color: var(--muted) }
+
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: grid; gap: 8px; align-content: start; min-width: 0 }
+.card p { font-size: 14px }
+.tests { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 4px 20px; margin: 0; padding: 0; list-style: none; font-size: 14px }
+.tests li { display: flex; gap: 8px } .tests li::before { content: "✓"; color: var(--ok); font-weight: 700 }
+.summary { display: flex; flex-wrap: wrap; gap: 10px 24px; font: 500 13px var(--mono) }
+.summary b { color: var(--ok) }
+svg text { fill: var(--fg); font-family: var(--mono) }
+.diagram { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style>
+
+<div class="wrap">
+<header>
+  <span class="eyebrow">REST API · Node.js · PostgreSQL</span>
+  <h1>MedInventory API</h1>
+  <p>Medication inventory by lot for a network of health centers. It tracks expiry dates, dispenses the lot that expires first, refuses to oversell when two pharmacists dispense at the same time, and records who changed what, and when, in an audit trail the database itself will not let anyone edit.</p>
+  <div class="stack">
+    <span class="chip">Node 22</span><span class="chip">Express 5</span><span class="chip">PostgreSQL 16</span><span class="chip">JWT + roles</span><span class="chip">Zod</span><span class="chip">Vitest + Supertest</span><span class="chip">Docker</span><span class="chip">GitHub Actions</span><span class="chip">Cloud Run</span>
+  </div>
+</header>
+
+<section aria-labelledby="sim-h">
+  <div class="sim-head">
+    <div style="display:grid;gap:6px;min-width:0">
+      <span class="eyebrow">Try the core rule</span>
+      <h2 id="sim-h">FEFO dispensing: first expired, first out</h2>
+      <p class="muted">Paracetamol 500 mg at <span class="mono">CS-001 Centro de Salud Xalapa Centro</span>, with four sample lots. This page replays the API's rule in the browser. Expired stock is never touched, and a request larger than the usable stock takes nothing.</p>
+    </div>
+  </div>
+  <div class="sim">
+    <div class="controls">
+      <label class="f" for="qty">Quantity<input id="qty" type="number" min="1" step="1" value="150"></label>
+      <button class="primary" id="go">POST /dispensations</button>
+      <button class="ghost" id="reset">Reset stock</button>
+    </div>
+    <div class="lots" id="lots"></div>
+    <div class="resp">
+      <span class="status" id="status"></span>
+      <pre id="out" aria-live="polite"></pre>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="ep-h">
+  <span class="eyebrow">Endpoints</span>
+  <h2 id="ep-h">What each role can do</h2>
+  <p class="muted">All routes live under <code>/api/v1</code>. Swagger UI is served at <code>/docs</code> from the same OpenAPI spec the tests check.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Endpoint</th><th>Purpose</th><th>Admin</th><th>Pharmacist</th><th>Auditor</th></tr></thead>
+    <tbody id="eps"></tbody>
+  </table></div>
+</section>
+
+<section aria-labelledby="tr-h">
+  <span class="eyebrow">Traceability</span>
+  <h2 id="tr-h">One transaction per change</h2>
+  <p>Every write runs inside a single PostgreSQL transaction that updates the lot, appends a signed movement to the ledger and writes the audit entry. If any step fails, all of it rolls back, so the audit log never describes something that did not happen.</p>
+  <div class="diagram">
+    <svg viewBox="0 0 900 210" width="900" height="210" role="img" aria-label="Request flows through authentication, validation and a transaction that updates lots, stock movements and the audit log">
+      <g fill="none" stroke="currentColor" style="color:var(--line)" stroke-width="1.5">
+        <rect x="10" y="80" width="120" height="50" rx="6" fill="var(--surface)"/>
+        <rect x="170" y="80" width="140" height="50" rx="6" fill="var(--surface)"/>
+        <rect x="350" y="80" width="140" height="50" rx="6" fill="var(--surface)"/>
+        <rect x="530" y="20" width="350" height="170" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-dasharray="5 4"/>
+        <rect x="560" y="50" width="290" height="34" rx="5" fill="var(--surface)"/>
+        <rect x="560" y="92" width="290" height="34" rx="5" fill="var(--surface)"/>
+        <rect x="560" y="134" width="290" height="34" rx="5" fill="var(--surface)"/>
+      </g>
+      <g stroke="var(--accent)" stroke-width="1.5" fill="none" marker-end="url(#a)">
+        <path d="M130 105 H165"/><path d="M310 105 H345"/><path d="M490 105 H525"/>
+      </g>
+      <defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="var(--accent)"/></marker></defs>
+      <g font-size="12" text-anchor="middle">
+        <text x="70" y="102">Request</text><text x="70" y="119" fill="var(--muted)" style="fill:var(--muted)">x-request-id</text>
+        <text x="240" y="102">JWT + role</text><text x="240" y="119" style="fill:var(--muted)">401 / 403</text>
+        <text x="420" y="102">Zod schema</text><text x="420" y="119" style="fill:var(--muted)">400 + details</text>
+        <text x="705" y="40" style="fill:var(--accent)" font-weight="600">BEGIN … COMMIT</text>
+        <text x="705" y="72">lots  (quantity ≥ 0 check)</text>
+        <text x="705" y="114">stock_movements  (signed ledger)</text>
+        <text x="705" y="156">audit_log  (append-only trigger)</text>
+      </g>
+    </svg>
+  </div>
+  <div class="grid2">
+    <div class="card"><h3>Who, what, when</h3><p>Each audit row stores the user, the action (<code>lot.receive</code>, <code>stock.dispense</code>…), the record, before/after snapshots, the request id and the IP.</p></div>
+    <div class="card"><h3>Tamper-proof by design</h3><p>A Postgres trigger raises an error on any <code>UPDATE</code> or <code>DELETE</code> against <code>audit_log</code>, even from a direct SQL session.</p></div>
+    <div class="card"><h3>No overselling</h3><p>Lots are locked with <code>SELECT … FOR UPDATE</code> during a dispense. A test fires six requests at once against 10 units and checks that exactly three succeed.</p></div>
+    <div class="card"><h3>Pharma rules</h3><p>Expired lots cannot be received or dispensed, a lot number cannot change expiry, and controlled medications need a prescription reference.</p></div>
+  </div>
+</section>
+
+<section aria-labelledby="t-h">
+  <span class="eyebrow">Quality</span>
+  <h2 id="t-h">32 integration tests against a real database</h2>
+  <div class="summary"><span><b>32 passed</b> · 0 failed</span><span>3.1 s</span><span>ESLint clean</span><span>No mocks: Vitest + Supertest on PostgreSQL 16</span></div>
+  <ul class="tests">
+    <li>FEFO takes from the lot that expires first</li>
+    <li>Never dispenses from an expired lot</li>
+    <li>All or nothing when stock is short</li>
+    <li>Six concurrent dispenses, no oversell</li>
+    <li>Controlled drug needs a prescription</li>
+    <li>Rejects tampered and expired JWTs</li>
+    <li>Deactivated user loses access at once</li>
+    <li>Auditors read, cannot move stock</li>
+    <li>Audit row has user, before/after, request id</li>
+    <li>No audit row when the operation fails</li>
+    <li>Audit log refuses UPDATE and DELETE</li>
+    <li>Expiring report: expired, critical, warning</li>
+    <li>Low stock counts only usable units</li>
+    <li>Duplicate codes return 409, not 500</li>
+  </ul>
+</section>
+
+<section aria-labelledby="d-h">
+  <span class="eyebrow">Ship it</span>
+  <h2 id="d-h">Docker, CI and Google Cloud Run</h2>
+  <div class="grid2">
+    <div class="card"><h3>Local</h3><pre>docker compose up --build
+# API :8080 + Postgres 16,
+# migrations applied on boot</pre></div>
+    <div class="card"><h3>CI on every push</h3><p>GitHub Actions runs lint and the full test suite against a Postgres service container, then builds the image and smoke-tests <code>/health</code>.</p></div>
+    <div class="card"><h3>Cloud Run + Cloud SQL</h3><p>A manual deploy workflow pushes to Artifact Registry and deploys to Cloud Run. Secrets come from Secret Manager, and GitHub signs in through Workload Identity Federation, so no keys are stored.</p></div>
+  </div>
+</section>
+
+<p class="muted" style="font-size:13px">Designed and built by Brian Hawkins with Claude Code, from experience coordinating medication reporting for a state health network.</p>
+</div>
+
+<script>
+const START = [
+  { id: 4, lot: 'PA2407', exp: '2027-07-27', days: 240, qty: 300 },
+  { id: 3, lot: 'PA2401', exp: '2026-12-19', days: 20, qty: 120 },
+  { id: 9, lot: 'PA2310', exp: '2026-11-20', days: -9, qty: 80 },
+  { id: 7, lot: 'PA2403', exp: '2027-03-14', days: 105, qty: 60 },
+];
+let lots = [], lastTake = {};
+const $ = (id) => document.getElementById(id);
+const sev = (d) => d < 0 ? ['p-exp', 'expired'] : d <= 30 ? ['p-crit', d + ' days'] : d <= 90 ? ['p-warn', d + ' days'] : ['p-ok', d + ' days'];
+
+function render() {
+  const sorted = [...lots].sort((a, b) => a.exp.localeCompare(b.exp));
+  $('lots').innerHTML = sorted.map((l) => {
+    const [cls, txt] = sev(l.days);
+    const pct = Math.round((l.qty / l.max) * 100);
+    const t = lastTake[l.id];
+    return `<div class="lot ${l.days < 0 ? 'expired' : ''} ${t ? 'taken' : ''}">
+      <div class="row"><span class="k">LOT</span><span>${l.lot}</span></div>
+      <div class="row"><span class="k">EXP</span><span>${l.exp}</span></div>
+      <div class="row" style="align-items:center"><span class="qty">${l.qty}</span><span class="pill ${cls}">${txt}</span></div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <span class="take">${t ? '−' + t + ' dispensed' : l.days < 0 ? 'Skipped: expired' : '&nbsp;'}</span>
+    </div>`;
+  }).join('');
+}
+
+function reset() {
+  lots = START.map((l) => ({ ...l, max: l.qty }));
+  lastTake = {};
+  render();
+  $('status').textContent = 'Set a quantity and send the request.';
+  $('status').className = 'status muted';
+  $('out').textContent = 'POST /api/v1/dispensations\nAuthorization: Bearer <pharmacist token>\n\n{ "facilityId": 1, "medicationId": 1, "quantity": 150 }';
+}
+
+function dispense() {
+  const q = Number($('qty').value);
+  lastTake = {};
+  if (!Number.isInteger(q) || q < 1) {
+    $('status').textContent = '400 Bad Request'; $('status').className = 'status s4';
+    $('out').textContent = JSON.stringify({ error: { code: 'BAD_REQUEST', message: 'Invalid request body', details: [{ path: 'quantity', message: 'Number must be greater than 0' }], requestId: 'b41c…' } }, null, 2);
+    return render();
+  }
+  const usable = lots.filter((l) => l.days >= 0 && l.qty > 0).sort((a, b) => a.exp.localeCompare(b.exp));
+  const available = usable.reduce((s, l) => s + l.qty, 0);
+  if (available < q) {
+    $('status').textContent = '409 Conflict · nothing was taken'; $('status').className = 'status s4';
+    $('out').textContent = JSON.stringify({ error: { code: 'CONFLICT', message: 'Insufficient non-expired stock', details: { requested: q, available }, requestId: '7e0a…' } }, null, 2);
+    return render();
+  }
+  let rem = q; const allocations = [];
+  for (const l of usable) {
+    if (!rem) break;
+    const take = Math.min(l.qty, rem);
+    l.qty -= take; rem -= take; lastTake[l.id] = take;
+    allocations.push({ lotId: l.id, lotNumber: l.lot, expiryDate: l.exp, quantity: take, remainingInLot: l.qty });
+  }
+  $('status').textContent = '201 Created'; $('status').className = 'status s2';
+  $('out').textContent = JSON.stringify({ medicationId: 1, facilityId: 1, quantity: q, allocations }, null, 2);
+  render();
+}
+
+const EPS = [
+  ['POST', '/auth/login', 'Email + password → JWT (rate limited)', 'all'],
+  ['GET', '/medications?q=', 'Search catalog with usable stock', 'yyy'],
+  ['POST', '/medications', 'Add or edit catalog entries', 'ynn'],
+  ['GET', '/medications/:id', 'Stock per facility, next expiry', 'yyy'],
+  ['POST', '/lots', 'Receive stock into a lot', 'yyn'],
+  ['GET', '/lots/:id', 'Lot with full movement history', 'yyy'],
+  ['POST', '/lots/:id/adjust', 'Correct after a physical count', 'yyn'],
+  ['POST', '/lots/:id/dispose', 'Remove expired or recalled stock', 'yyn'],
+  ['POST', '/dispensations', 'FEFO dispense across lots', 'yyn'],
+  ['GET', '/reports/expiring', 'Expired, ≤30 days, ≤N days', 'yyy'],
+  ['GET', '/reports/low-stock', 'Below minimum, per facility', 'yyy'],
+  ['GET', '/audit-log', 'Filter by entity, user, action, dates', 'yny'],
+  ['POST', '/users', 'Create users, change roles, deactivate', 'ynn'],
+];
+$('eps').innerHTML = EPS.map(([m, p, d, r]) => {
+  const cells = r === 'all' ? '<td colspan="3" class="muted">Public</td>' : [...r].map((c) => c === 'y' ? '<td class="yes">Yes</td>' : '<td class="no">No</td>').join('');
+  return `<tr><td style="white-space:nowrap"><span class="m">${m}</span> <code>${p}</code></td><td>${d}</td>${cells}</tr>`;
+}).join('');
+
+$('go').addEventListener('click', dispense);
+$('reset').addEventListener('click', reset);
+$('qty').addEventListener('keydown', (e) => { if (e.key === 'Enter') dispense(); });
+reset();
+</script>
