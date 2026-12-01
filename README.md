@@ -21,6 +21,15 @@ answers *who changed what, and when*.
 
 Interactive docs (Swagger UI) at **`/docs`**, raw spec at `/openapi.json`.
 
+
+## Live demo in 10 minutes (free: Render + Neon)
+
+1. Create a free PostgreSQL database on [Neon](https://neon.tech) and copy its connection string.
+2. On [Render](https://render.com): **New > Blueprint**, pick this repository, paste the Neon string as `DATABASE_URL`, and deploy.
+3. On first boot the API runs the migrations and loads demo data (`SEED_ON_START=true`). Open `https://<your-service>.onrender.com/docs`, call `POST /api/v1/auth/login` with `admin@demo.local` / `admin-demo-123`, then **Authorize** with the token.
+
+The free Render plan sleeps after 15 minutes idle, so the first request after that takes about a minute. For Google Cloud, see [docs/deploy-cloud-run.md](docs/deploy-cloud-run.md).
+
 ## Run it
 
 ```bash

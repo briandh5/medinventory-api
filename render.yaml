@@ -1,0 +1,21 @@
+# One-click demo deploy on Render (free plan) with a free Neon PostgreSQL database.
+# Render asks for DATABASE_URL when you create the Blueprint; everything else is set here.
+services:
+  - type: web
+    name: medinventory-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DB_SSL
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MIGRATE_ON_START
+        value: "true"
+      - key: SEED_ON_START
+        value: "true"
